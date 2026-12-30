@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sittuyin Board</title>
+    <style>
+      #board {
+        display: grid;
+        grid-template-columns: repeat(8, 56px);
+        width: fit-content;
+      }
+      .square {
+        width: 56px;
+        height: 56px;
+        display: grid;
+        place-items: center;
+        border: 1px solid #444;
+        font-size: 28px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .square.selected {
+        outline: 3px solid #e67e22;
+        background: #fff3cd;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="board"></div>
+    <script>
+      const boardEl = document.getElementById("board");
+      let board = Array.from({ length: 8 }, () => Array(8).fill(null));
+
+      const PIECE_META = {
+        K: { name: "မင်းကြီး", white: "♔", black: "♚" },
+        G: { name: "စစ်ကဲ", white: "♕", black: "♛" },
+        E: { name: "ဆင်", white: "♗", black: "♝" },
+        H: { name: "မြင်း", white: "♘", black: "♞" },
+        R: { name: "ရထား", white: "♖", black: "♜" },
+        P: { name: "နယ်", white: "♙", black: "♟" },
+      };
+
+      function makePiece(type, side) {
+        const meta = PIECE_META[type];
+        return { type, name: meta.name, symbol: meta[side], side };
+      }
+
+      function setupFixed() {
+        board = Array.from({ length: 8 }, () => Array(8).fill(null));
+        const backRank = ["R", "E", "H", "K", "G", "H", "E", "R"];
+
+        board[0] = backRank.map((t) => makePiece(t, "white"));
+        board[1] = Array.from({ length: 8 }, () => makePiece("P", "white"));
+
+        board[6] = Array.from({ length: 8 }, () => makePiece("P", "black"));
+        board[7] = backRank.map((t) => makePiece(t, "black"));
+      }
+
+      let selected = null;
+      let turn = "white";
+
+      function render() {
+        boardEl.innerHTML = "";
+        for (let r = 7; r >= 0; r--) {
+          for (let c = 0; c < 8; c++) {
+            const sq = document.createElement("div");
+            sq.className = "square";
+            if (selected && selected.r === r && selected.c === c) {
+              sq.classList.add("selected");
+            }
+            sq.dataset.r = r;
+            sq.dataset.c = c;
+
+            const p = board[r][c];
+            if (p) sq.textContent = p.symbol;
+
+            sq.addEventListener("click", () => onSquareClick(r, c));
+            boardEl.appendChild(sq);
+          }
+        }
+      }
+
+      function onSquareClick(r, c) {
+        const p = board[r][c];
+
+        if (!selected) {
+          if (p && p.side === turn) {
+            selected = { r, c };
+            render();
+          }
+          return;
+        }
+
+        if (selected.r === r && selected.c === c) {
+          selected = null;
+          render();
+          return;
+        }
+
+        if (isValidMove(selected.r, selected.c, r, c)) {
+          board[r][c] = board[selected.r][selected.c];
+          board[selected.r][selected.c] = null;
+          selected = null;
+          turn = turn === "white" ? "black" : "white";
+          render();
+          checkGameEnd();
+        } else {
+          selected = p && p.side === turn ? { r, c } : null;
+          render();
+        }
+      }
+
+      function isValidMove(fr, fc, tr, tc) {
+        const p = board[fr][fc];
+        if (!p) return false;
+
+        const target = board[tr][tc];
+        if (target && target.side === p.side) return false;
+
+        const dir = p.side === "white" ? 1 : -1;
+        const dr = tr - fr;
+        const dc = tc - fc;
+
+        switch (p.type) {
+          case "K":
+            return Math.abs(dr) <= 1 && Math.abs(dc) <= 1 && (dr !== 0 || dc !== 0);
+          case "G":
+            return Math.abs(dr) === 1 && Math.abs(dc) === 1;
+          case "E":
+            return (
+              (Math.abs(dr) === 1 && Math.abs(dc) === 1) ||
+              (dr === dir && dc === 0)
+            );
+          case "H":
+            return (
+              (Math.abs(dr) === 2 && Math.abs(dc) === 1) ||
+              (Math.abs(dr) === 1 && Math.abs(dc) === 2)
+            );
+          case "R":
+            if (dr !== 0 && dc !== 0) return false;
+            return isPathClear(fr, fc, tr, tc);
+          case "P":
+            if (dr === dir && dc === 0) return !target;
+            if (dr === dir && Math.abs(dc) === 1) return !!target;
+            return false;
+        }
+        return false;
+      }
+
+      function isPathClear(fr, fc, tr, tc) {
+        const sr = Math.sign(tr - fr);
+        const sc = Math.sign(tc - fc);
+        let r = fr + sr;
+        let c = fc + sc;
+        while (r !== tr || c !== tc) {
+          if (board[r][c]) return false;
+          r += sr;
+          c += sc;
+        }
+        return true;
+      }
+
+      function findKing(side) {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (p && p.side === side && p.type === "K") return { r, c };
+          }
+        }
+        return null;
+      }
+
+      function isKingAttacked(side) {
+        const king = findKing(side);
+        if (!king) return false;
+        const enemy = side === "white" ? "black" : "white";
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (p && p.side === enemy && isValidMove(r, c, king.r, king.c)) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      function anyLegalMove(side) {
+        for (let fr = 0; fr < 8; fr++) {
+          for (let fc = 0; fc < 8; fc++) {
+            const p = board[fr][fc];
+            if (!p || p.side !== side) continue;
+            for (let tr = 0; tr < 8; tr++) {
+              for (let tc = 0; tc < 8; tc++) {
+                if (isValidMove(fr, fc, tr, tc)) return true;
+              }
+            }
+          }
+        }
+        return false;
+      }
+
+      function checkGameEnd() {
+        const hasMove = anyLegalMove(turn);
+        if (!hasMove) {
+          const inCheck = isKingAttacked(turn);
+          if (inCheck) {
+            alert((turn === "white" ? "အနက်" : "အဖြူ") + " အနိုင်ရပါပြီ!");
+          } else {
+            alert("သရေပွဲ");
+          }
+        }
+      }
+
+      setupFixed();
+      render();
+    </script>
+  </body>
+</html>
